@@ -2,6 +2,10 @@
 
 Map and safe codes with found tracking. An unofficial fan-made companion for GTA VI.
 
+**Open the app:** https://ivanfieryprince.github.io/vicedex/
+
+Made by [Ivan Balendra](https://github.com/IvanFieryPrince), built with Claude.
+
 - Interactive "day" map with 3,337 named landmarks in 14 groups
 - 26 starter safe and door codes, each marked "not tested" until someone confirms it in the game
 - Found tracking for codes and places
