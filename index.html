@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ViceDex</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Map and safe codes with found tracking. An unofficial fan-made companion for GTA VI.">
+<meta name="theme-color" content="#2b1238">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="map">
+
+<div id="map" aria-label="Map"></div>
+
+<div id="panel">
+  <header class="brand"><h1>ViceDex</h1><p>Unofficial fan-made companion for GTA VI</p></header>
+
+  <section id="v-map" aria-label="Search and layers">
+    <input id="q" type="search" placeholder="Search codes and places" autocomplete="off" aria-label="Search codes and places">
+    <ul id="results" hidden></ul>
+    <div id="layers" class="chips" role="group" aria-label="Show on the map"></div>
+  </section>
+
+  <section id="v-codes" aria-labelledby="h-codes">
+    <h2 id="h-codes">Codes</h2>
+    <p id="progress"></p>
+    <div class="bar"><i id="barfill"></i></div>
+    <div id="codefilter" class="chips" role="group" aria-label="Filter codes">
+      <button data-f="all" aria-pressed="true">All</button>
+      <button data-f="todo" aria-pressed="false">Not found</button>
+      <button data-f="found" aria-pressed="false">Found</button>
+      <button data-f="untested" aria-pressed="false">Not tested</button>
+      <button data-f="nopos" aria-pressed="false">No map position</button>
+    </div>
+    <div id="codelist"></div>
+  </section>
+
+  <section id="v-add" aria-labelledby="h-add">
+    <h2 id="h-add">Add an entry</h2>
+    <form id="form" autocomplete="off" novalidate>
+      <fieldset class="kinds"><legend>Type</legend>
+        <label><input type="radio" name="kind" value="safe" checked><span>Safe</span></label>
+        <label><input type="radio" name="kind" value="door"><span>Door</span></label>
+        <label><input type="radio" name="kind" value="collectible"><span>Collectible</span></label>
+        <label><input type="radio" name="kind" value="other"><span>Other</span></label>
+      </fieldset>
+      <label for="f-name">Name</label>
+      <input id="f-name" name="name" maxlength="80" aria-describedby="e-name">
+      <p id="e-name" class="err" hidden>Enter a name for this entry.</p>
+      <label for="f-code">Code <small id="codeopt" hidden>(optional)</small></label>
+      <input id="f-code" name="code" maxlength="24" class="codein" autocapitalize="characters" spellcheck="false" aria-describedby="e-code">
+      <p id="e-code" class="err" hidden>Enter the code for this safe or door.</p>
+      <label for="f-area">Area <small>(optional)</small></label>
+      <input id="f-area" name="area" maxlength="80" list="areas"><datalist id="areas"></datalist>
+      <p class="lab">Map position <small>(optional)</small></p>
+      <div class="pos"><button type="button" id="pick">Choose on the map</button><span id="postext">Not set</span><button type="button" id="clearpos" class="link" hidden>Remove position</button></div>
+      <label for="f-clue">How to find it <small>(optional)</small></label>
+      <textarea id="f-clue" name="clue" rows="3" maxlength="500"></textarea>
+      <label for="f-inside">What is inside <small>(optional)</small></label>
+      <input id="f-inside" name="inside" maxlength="300">
+      <label class="check"><input type="checkbox" id="f-tested" name="tested"> <span id="testedlab">I tested this code in the game</span></label>
+      <div class="actions"><button class="main" type="submit" id="save">Save entry</button><button type="button" id="canceledit">Clear form</button></div>
+    </form>
+  </section>
+
+  <section id="v-data" aria-labelledby="h-data">
+    <h2 id="h-data">Backup and data</h2>
+    <p>Your entries and found marks are stored only in this browser. Clearing the browser's data deletes them, so export a backup after each session.</p>
+    <h3>Export</h3>
+    <div class="actions"><button class="main" id="exp">Export backup</button><button id="expcopy">Copy backup text</button></div>
+    <p id="lastbackup"></p>
+    <h3>Import</h3>
+    <label class="filebtn"><input type="file" id="impfile" accept=".json,application/json"><span>Choose a file</span></label>
+    <details><summary>Paste backup text instead</summary>
+      <label for="imptext">Backup text</label><textarea id="imptext" rows="4"></textarea><button id="impread">Read text</button>
+    </details>
+    <p id="imperr" class="err" hidden></p>
+    <div id="impready" hidden><p id="impsum"></p><div class="actions"><button class="main" id="impmerge">Merge into mine</button><button id="impreplace">Replace mine</button></div></div>
+    <div id="offline" hidden><h3>Offline map</h3>
+      <p>Saves the whole map on this device (about 15 MB), so it works without internet.</p>
+      <button id="saveoff">Save map offline</button><p id="offstat" role="status"></p></div>
+    <div id="installbox"><h3>Install</h3><button id="install" hidden>Install ViceDex</button>
+      <p id="insthelp">On Android, open the Chrome menu and tap Install app or Add to Home screen. On iPhone, tap Share in Safari, then Add to Home Screen.</p></div>
+    <h3>Publish your codes</h3>
+    <p>For the site owner: this file holds all entries without your found marks. Replace <b>data/codes.json</b> in the GitHub repository with it.</p>
+    <button id="pub">Export codes.json</button>
+    <h3>Start again</h3>
+    <p>Deletes your entries, edits and found marks from this browser. The built-in codes stay.</p>
+    <button id="reset" class="danger">Delete my data</button>
+    <h3>Credits</h3>
+    <p>Map and landmarks: <a href="https://map.gtadb.org" target="_blank" rel="noopener">gtadb.org</a> and all contributors, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Changes: tiles joined and converted to WebP; landmarks filtered, shortened and regrouped.</p>
+    <p>Map software: <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a> (BSD 2-Clause). Typeface: Gabarito (SIL Open Font License).</p>
+    <p>ViceDex is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Game names belong to their owners.</p>
+  </section>
+</div>
+
+<aside id="sheet" hidden aria-live="polite"></aside>
+
+<div id="placer" hidden><div class="cross" aria-hidden="true"></div>
+  <div class="placebar"><p>Move the map until the cross is on the spot.</p><div><button class="main" id="usespot">Use this spot</button><button id="cancelspot">Cancel</button></div></div></div>
+
+<nav aria-label="Sections">
+  <a href="#map"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Map</a>
+  <a href="#codes"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><circle cx="12" cy="11.500" r="4"/><path d="M12 7.500v2M6 19v2M18 19v2"/></svg>Codes</a>
+  <a href="#add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</a>
+  <a href="#data"><svg viewBox="0 0 24 24"><path d="M12 3v11M8 10l4 4 4-4M4 16v4h16v-4"/></svg>Backup</a>
+</nav>
+
+<div id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="js/store.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
