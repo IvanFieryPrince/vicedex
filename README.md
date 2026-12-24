@@ -7,7 +7,7 @@ Map, safe codes and mission tracker. An unofficial fan-made companion for GTA VI
 Made by [Ivan Balendra](https://github.com/IvanFieryPrince), built with Claude.
 
 - Interactive "day" map with 3,337 named landmarks in 14 groups, each with its own icon
-- Mission tracker: 91 story missions, 21 optional missions and 70 Strangers and Freaks and secret missions, with warnings for missions that can be missed
+- Mission guide: 91 story missions, 15 story tasks, 24 optional missions and 70 Strangers and Freaks and secret missions, with tips, places on the map, progress, and warnings for missions that can be missed
 - 26 starter safe and door codes, each marked "not tested" until someone confirms it in the game
 - Found tracking for codes and places
 - Forms to add, edit and delete entries, with a position chosen on the map
@@ -60,6 +60,6 @@ The file does not contain your found marks.
 
 The starter codes were compared across public guides from gtasix.org, gtadb.net and talkesport.com. The descriptions were written for ViceDex.
 
-Mission names, order and deadlines were compared across public guides from powerpyx.com, gtascoop.com, outputlag.com and gtabites.com. The notes were written for ViceDex.
+Mission names, order and deadlines were compared across public guides from powerpyx.com, gtascoop.com, outputlag.com, gtabites.com, xd.deals and gta6map.io. The notes were written for ViceDex.
 
 ViceDex is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Game names belong to their owners.
