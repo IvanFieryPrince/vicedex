@@ -1,5 +1,5 @@
 /* Offline support. Map tiles: saved copy first. Everything else: network first, saved copy when offline. */
-const APP = 'vicedex-app-2', TILES = 'vicedex-tiles-1';
+const APP = 'vicedex-app-3', TILES = 'vicedex-tiles-1';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/store.js', 'js/icons.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'fonts/gabarito.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'data/codes.json', 'data/landmarks.json', 'data/missions.json', 'tiles/index.json',
   'tiles/0_0_0.json', 'tiles/1_0_0.json'];

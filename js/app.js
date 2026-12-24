@@ -23,6 +23,7 @@
   const remember = (k, v) => { try { localStorage.setItem('vicedex.' + k, JSON.stringify(v)); } catch (e) {} };
   const recall = (k, d) => { try { const v = JSON.parse(localStorage.getItem('vicedex.' + k)); return v === null ? d : v; } catch (e) { return d; } };
   function commit(next) {
+    $('toast').hidden = true; // an old Undo would also undo this change
     state = next;
     try { localStorage.setItem(KEY, JSON.stringify(state)); canStore = true; } catch (e) { canStore = false; }
     renderAll();
@@ -36,10 +37,10 @@
 
   /* ---------- messages ---------- */
   let toastTimer;
-  function toast(msg, undo) {
+  function toast(msg, undo, label) {
     const t = $('toast'), b = t.querySelector('button');
     t.querySelector('span').textContent = msg;
-    b.hidden = !undo;
+    b.hidden = !undo; b.textContent = label || 'Undo';
     b.onclick = () => { t.hidden = true; undo(); };
     t.hidden = false;
     clearTimeout(toastTimer);
@@ -108,6 +109,8 @@
 
   function drawPins() {
     pinLayer.clearLayers();
+    const goal = missions.find(m => m.id === selected && m.x !== undefined);
+    if (goal) L.marker(at(goal.x, goal.y), { icon: L.divIcon({ className: 'pin', iconSize: [44 * K, 44 * K], iconAnchor: [10 * K, 41 * K], html: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 30V4h20l-5 7 5 7H7" fill="#ff2e88" stroke="#1d0d26" stroke-width="2.600" stroke-linejoin="round" stroke-linecap="round"/></svg>' }), alt: 'Mission: ' + goal.name, title: goal.name, zIndexOffset: 9999 }).addTo(pinLayer);
     if (!layers.includes('codes')) return;
     // Entries that share one landmark are spread out so that each can be tapped.
     const used = {};
@@ -202,11 +205,11 @@
   // Press and hold (or right-click) to start an entry at that spot.
   map.on('contextmenu', e => { if (placing) return; setPos(e.latlng.lng, e.latlng.lat); saveDraft(); go('add'); });
 
-  function focusOn(x, y) {
+  function focusOn(x, y, zoom) {
     const wide = wideScreen.matches;
     if (!wide) go('map');
     map.invalidateSize();
-    const z = Math.max(map.getZoom(), 5);
+    const z = zoom || Math.max(map.getZoom(), 5);
     const p = map.project(at(x, y), z).add([0, wide ? 0 : innerHeight * 0.15]);
     map.setView(map.unproject(p, z), z, { animate: false });
   }
@@ -325,75 +328,149 @@
   }
 
   /* ---------- missions ---------- */
-  let mfilter = 'all', hideNames = recall('hideNames', true) !== false;
-  const opened = new Map(); // which groups the person opened or closed
-  const story = () => missions.filter(m => m.type === 'story');
+  let hideNames = recall('hideNames', true) !== false, onlyLeft = recall('onlyLeft', false) === true, onlyMiss = false;
+  const opened = new Map(), shown = new Set(); // chapters opened or closed by hand, and hidden names the person has revealed
+  const ofType = t => missions.filter(m => m.type === t);
+  const story = () => ofType('story');
   const nextMission = () => story().find(m => !found(m.id));
-  const MFILTERS = { all: () => true, todo: m => !found(m.id), done: m => found(m.id), miss: m => !!m.miss };
-  $('spoil').checked = hideNames;
-  $('spoil').addEventListener('change', ev => { hideNames = ev.target.checked; remember('hideNames', hideNames); drawMissions(); });
-  $('mfilter').addEventListener('click', ev => {
-    const b = ev.target.closest('button'); if (!b) return;
-    mfilter = b.dataset.f; opened.clear();
-    for (const x of $('mfilter').children) x.setAttribute('aria-pressed', String(x === b));
-    drawMissions();
-  });
-  function markUpTo(m) {
-    const before = state, marks = { ...state.found }, at = Date.now();
-    let n = 0;
-    for (const s of story()) if (s.n <= m.n && !found(s.id)) { marks[s.id] = { on: true, at }; n++; }
+  const doneOf = list => list.filter(m => found(m.id)).length;
+  function markMany(list, msg) {
+    const before = state, marks = { ...state.found }, at = Date.now(), todo = list.filter(m => !found(m.id));
+    for (const m of todo) marks[m.id] = { on: true, at };
     commit({ ...state, found: marks });
-    if (canStore) toast(n + (n === 1 ? ' mission' : ' missions') + ' marked as done', () => commit(before));
+    if (canStore) toast(msg(todo.length), () => commit(before));
   }
-  const openMission = id => { selected = id; showSheet(); drawPins(); drawLandmarks(); };
-  const doneBtn = m => el('button', { className: found(m.id) ? '' : 'main', textContent: found(m.id) ? 'Mark as not done' : 'Mark as done', onclick: () => setFound(m.id, !found(m.id)) });
+  const count = n => n + (n === 1 ? ' mission' : ' missions') + ' marked as done';
+  function tick(m) {
+    const on = !found(m.id);
+    setFound(m.id, on);
+    const earlier = on && m.type === 'story' ? story().filter(s => s.n < m.n && !found(s.id)) : [];
+    if (earlier.length && canStore) toast(m.name + ' is done', () => markMany(earlier, count), 'Mark ' + (earlier.length === 1 ? 'the earlier one' : earlier.length + ' earlier ones') + ' too');
+  }
+
+  /* Pictures: cut-outs of the app's own map around the mission, drawn when they scroll into view. */
+  const tilePics = new Map(), cutouts = new Map();
+  function tilePic(z, tx, ty) {
+    const set = tileIndex && tileIndex[z], name = set && Math.floor(tx / set.block) + '_' + Math.floor(ty / set.block), key = [z, tx, ty].join('_');
+    if (!set || !set.packs.includes(name)) return Promise.resolve(null);
+    if (!tilePics.has(key)) tilePics.set(key, getPack(packUrl(z, name)).then(p => {
+      const d = p[tx + '_' + ty]; if (!d) return null;
+      const i = new Image(); i.src = 'data:image/webp;base64,' + d; return i.decode().then(() => i);
+    }).catch(() => { tilePics.delete(key); return null; }));
+    return tilePics.get(key);
+  }
+  async function paint(c) {
+    const { x, y, z, metres } = c.cut, k = 2 ** z / 32, w = metres * k, h = w * c.height / c.width, s = c.width / w;
+    const left = (x + 16384) * k - w / 2, top = (16384 - y) * k - h / 2, g = c.getContext('2d'), jobs = [];
+    for (let tx = Math.floor(left / 1024); tx * 1024 < left + w; tx++) for (let ty = Math.floor(top / 1024); ty * 1024 < top + h; ty++)
+      jobs.push(tilePic(z, tx, ty).then(i => i && g.drawImage(i, (tx * 1024 - left) * s, (ty * 1024 - top) * s, 1024 * s, 1024 * s)));
+    await Promise.all(jobs);
+  }
+  const watcher = new IntersectionObserver(list => { for (const e of list) if (e.isIntersecting && tileIndex) { watcher.unobserve(e.target); paint(e.target); } }, { rootMargin: '300px' });
+  function cutout(key, x, y, z, metres, w, h) {
+    if (!cutouts.has(key)) { const c = el('canvas', { width: w, height: h }); c.cut = { x, y, z, metres }; c.setAttribute('aria-hidden', 'true'); cutouts.set(key, c); }
+    const c = cutouts.get(key);
+    if (tileIndex) { watcher.unobserve(c); watcher.observe(c); }
+    return c;
+  }
+
+  function showOnMap(m) {
+    selected = m.id;
+    focusOn(m.x, m.y, m.approx ? 4 : 5.5);
+    showSheet(); drawPins(); drawLandmarks();
+  }
+  const walkthrough = m => el('a', { className: 'ext', target: '_blank', rel: 'noopener', href: 'https://www.google.com/search?q=' + encodeURIComponent('GTA 6 "' + m.name + '" mission walkthrough'), textContent: 'Find a walkthrough' });
   function missionSheet(m) {
-    const kindName = m.type === 'story' ? 'Story mission ' + m.n + ' of ' + story().length + ', chapter ' + m.ch : m.type === 'optional' ? 'Optional mission, chapter ' + m.ch : 'Strangers and Freaks, ' + m.giver;
-    const behind = m.type === 'story' && story().some(s => s.n < m.n && !found(s.id));
-    sheet(el('h2', { textContent: m.name }), el('p', { className: 'meta', textContent: kindName + (m.who ? '. Play as ' + m.who + '.' : '') }),
-      m.note ? el('p', { textContent: m.note }) : null,
-      m.miss ? el('p', { className: 'warn', textContent: 'Can be missed. ' + m.miss }) : null,
-      m.warn ? el('p', { className: 'warn', textContent: m.warn }) : null,
-      m.star ? el('p', { className: 'meta', textContent: 'Guides say this questline counts for the Strangers and Freaks trophy.' }) : null,
-      el('div', { className: 'actions' }, doneBtn(m), behind ? el('button', { textContent: 'Mark this and all earlier as done', onclick: () => markUpTo(m) }) : null,
-        el('a', { className: 'ext', target: '_blank', rel: 'noopener', href: 'https://www.google.com/search?q=' + encodeURIComponent('GTA 6 "' + m.name + '" mission walkthrough'), textContent: 'Search for a walkthrough' })));
+    sheet(el('h2', { textContent: (m.n ? m.n + '. ' : '') + m.name }), el('p', { className: 'meta', textContent: 'Chapter ' + m.ch + '. ' + m.place + '.' }),
+      m.tip ? el('p', { textContent: m.tip }) : null,
+      m.approx ? el('p', { className: 'meta', textContent: 'The flag marks the area, not the exact start.' }) : null,
+      el('div', { className: 'actions' }, el('button', { className: found(m.id) ? '' : 'main', textContent: found(m.id) ? 'Mark as not done' : 'Mark as done', onclick: () => tick(m) }),
+        el('button', { textContent: 'Back to the list', onclick: () => goMission(m) })));
   }
-  function missionRow(m, hidden) {
-    const label = hidden ? (m.type === 'story' ? 'Mission ' + m.n : 'Optional mission') : (m.n ? m.n + '. ' : '') + m.name;
-    return el('div', { className: 'row' + (found(m.id) ? ' done' : '') },
-      el('button', { className: 'open', onclick: () => openMission(m.id) }, el('strong', { textContent: label }),
-        m.miss ? el('small', { className: 'warn', textContent: 'Can be missed' }) : m.warn && !hidden ? el('small', { className: 'warn', textContent: 'Read before you start' }) : hidden ? el('small', { textContent: 'Tap to show the name' }) : m.who ? el('small', { textContent: m.who }) : ''),
-      el('button', { className: 'tog', 'aria-pressed': String(found(m.id)), ariaLabel: 'Done: ' + label, onclick: () => setFound(m.id, !found(m.id)) }));
+  function goMission(m) {
+    closeSheet(); opened.set(m.ch, true);
+    if (onlyLeft && found(m.id)) setLeft(false);
+    if (onlyMiss) { onlyMiss = false; }
+    go('missions'); drawMissions();
+    const c = document.getElementById('card-' + m.id);
+    if (c) { c.scrollIntoView({ block: 'center' }); c.focus({ preventScroll: true }); }
   }
-  function missionGroup(key, title, all, open, body) {
-    const d = el('details', { open: opened.has(key) ? opened.get(key) : open }, el('summary', {}, title + ' ', el('small', { textContent: all.filter(m => found(m.id)).length + ' of ' + all.length })), ...body);
-    d.querySelector('summary').addEventListener('click', () => opened.set(key, !d.open));
+
+  const fact = (k, v) => v ? el('div', {}, el('dt', { textContent: k }), el('dd', {}, v)) : null;
+  function missionCard(m, hidden, sub) {
+    const secret = hidden && !shown.has(m.id), isD = found(m.id), kinds = { step: 'Story task', optional: 'Optional' };
+    const title = secret ? (m.n ? 'Mission ' + m.n : (kinds[m.type] || 'Mission')) : m.name;
+    const tog = el('button', { className: 'tog', 'aria-pressed': String(isD), ariaLabel: 'Done: ' + title, onclick: () => tick(m) });
+    tog.dataset.keep = m.id;
+    const head = el('div', { className: 'mhead' }, el('div', {}, m.n && !secret ? el('span', { className: 'num', textContent: String(m.n).padStart(2, '0') }) : '', el(sub ? 'h5' : 'h4', { textContent: title }),
+      m.miss ? el('span', { className: 'tag miss', textContent: 'Can be missed' }) : kinds[m.type] && !secret ? el('span', { className: 'tag', textContent: kinds[m.type] }) : ''), tog);
+    const onMap = m.place && !secret ? el('button', { className: 'link onmap', onclick: () => showOnMap(m) }, el('span', { innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4-5-6-7.500-6-11a6 6 0 0 1 12 0c0 3.500-2 6-6 11z"/><circle cx="12" cy="10" r="2"/></svg>' }), 'Show on map') : null;
+    const pic = m.n ? el('div', { className: 'pic' + (secret ? ' secret' : '') + (m.approx ? ' area' : '') }, secret ? '?' : m.x !== undefined ? cutout(m.id, m.x, m.y, 3, m.approx ? 1500 : 800, 220, 300) : '') : null;
+    const c = el('article', { className: 'card' + (isD ? ' done' : '') + (sub ? ' sub' : ''), id: 'card-' + m.id, tabIndex: -1 }, pic,
+      el('div', { className: 'mbody' }, head,
+        ...(secret ? [el('button', { className: 'link', textContent: 'Show this mission', onclick: () => { shown.add(m.id); drawMissions(); } })] : [
+          m.tip ? el('p', { className: 'tip', textContent: m.tip }) : null, m.note ? el('p', { textContent: m.note }) : null,
+          m.miss ? el('p', { className: 'warn', textContent: m.miss }) : null, m.warn ? el('p', { className: 'warn', textContent: m.warn }) : null,
+          el('dl', {}, ...[fact('Given by', m.by), fact('Play as', m.who), fact('Where', m.place)].filter(Boolean)),
+          m.type === 'step' && !onMap ? null : el('div', { className: 'links' }, ...[onMap, m.type === 'step' ? null : walkthrough(m)].filter(Boolean))].filter(Boolean))));
+    return c;
+  }
+  function setLeft(on) { onlyLeft = on; remember('onlyLeft', on); $('mleft').setAttribute('aria-pressed', String(on)); }
+  setLeft(onlyLeft);
+  $('mleft').addEventListener('click', () => { setLeft(!onlyLeft); drawMissions(); });
+  $('mmiss').addEventListener('click', () => { onlyMiss = !onlyMiss; opened.clear(); drawMissions(); });
+  $('spoil').checked = hideNames;
+  $('spoil').addEventListener('change', ev => { hideNames = ev.target.checked; shown.clear(); remember('hideNames', hideNames); drawMissions(); });
+  $('mnext').addEventListener('click', () => { const m = nextMission(); if (m) goMission(m); });
+
+  const BANNERS = { 1: [-2700, -5900], 2: [-6350, 3900], 3: [-700, 900], 4: [1500, 500], 5: [-900, -1900] };
+  const pass = m => (!onlyLeft || !found(m.id)) && (!onlyMiss || !!m.miss);
+  function chapter(key, over, title, all, isOpen, cut, body) {
+    const open = opened.has(key) ? opened.get(key) : isOpen, main = all.filter(m => m.type === 'story');
+    const d = el('details', { className: 'chapter', id: 'ch-' + key, open }, el('summary', {}, cut || '', el('div', { className: 'bantext' }, el('span', { textContent: over }), el('h3', { textContent: title }))));
+    d.querySelector('summary').addEventListener('click', () => { opened.set(key, !d.open); if (!d.open) setTimeout(drawMissions); });
+    // Only an open chapter gets its cards, so the page stays light.
+    if (open) {
+      const left = (main.length ? main : all).filter(m => !found(m.id));
+      d.append(el('div', { className: 'chbar' }, el('span', { textContent: main.length ? 'Story ' + doneOf(main) + ' of ' + main.length : doneOf(all) + ' of ' + all.length + ' done' }),
+        main.length && left.length ? el('button', { textContent: 'Mark chapter as done', onclick: () => markMany(main, count) }) : ''), ...body());
+    }
     return d;
   }
   function drawMissions() {
-    const s = story(), next = nextMission(), n = s.filter(m => found(m.id)).length;
-    const now = next ? next.ch : chapters.length;
-    const count = t => { const g = missions.filter(m => m.type === t); return g.filter(m => found(m.id)).length + ' of ' + g.length; };
-    $('mprogress').textContent = n + ' of ' + s.length + ' story missions done';
+    const s = story(), next = nextMission(), now = next ? next.ch : chapters.length, n = doneOf(s);
+    $('mprogress').textContent = 'Story ' + n + ' / ' + s.length;
     $('mbar').style.width = (s.length ? n / s.length * 100 : 0) + '%';
-    $('mside').textContent = 'Optional: ' + count('optional') + '. Strangers and Freaks: ' + count('stranger') + '.';
-    const lose = missions.filter(m => m.miss && m.type === 'optional' && m.ch === now && !found(m.id));
-    $('mnext').replaceChildren(...(next ? [el('div', { className: 'next' }, el('small', { textContent: 'Next story mission' }), el('strong', { textContent: next.n + '. ' + next.name }),
-      next.note ? el('p', { textContent: next.note }) : '', next.warn ? el('p', { className: 'warn', textContent: next.warn }) : '',
-      lose.length ? el('p', { textContent: 'Can be missed in this chapter: ' + lose.map(m => m.name).join(', ') + '.' }) : '',
-      el('div', { className: 'actions' }, doneBtn(next), el('button', { textContent: 'Details', onclick: () => openMission(next.id) })))] : []));
-    const pass = MFILTERS[mfilter], strangers = missions.filter(m => m.type === 'stranger');
+    $('mnext').hidden = !next;
+    $('mnext').textContent = next ? 'Next: ' + next.n + '. ' + next.name : '';
+    $('mhint').hidden = n > 0;
+    $('mmiss').setAttribute('aria-pressed', String(onlyMiss));
+    const strangers = ofType('stranger'), cell = l => l.length ? doneOf(l) + '/' + l.length : '–';
+    const jump = key => ev => { ev.preventDefault(); opened.set(key, true); drawMissions(); $('ch-' + key) && $('ch-' + key).scrollIntoView({ block: 'start' }); };
+    $('mtable').replaceChildren(el('thead', {}, el('tr', {}, ...['Chapter', 'Story', 'Optional', 'Can be missed'].map(t => el('th', { scope: 'col', textContent: t })))),
+      el('tbody', {}, ...chapters.map((name, i) => {
+        const c = i + 1, mine = missions.filter(m => m.ch === c);
+        return el('tr', {}, el('th', { scope: 'row' }, el('a', { href: '#missions', onclick: jump(c), textContent: 'Chapter ' + c })), ...[mine.filter(m => m.type === 'story'), mine.filter(m => m.type === 'optional' && !m.miss), mine.filter(m => m.miss)].map(l => el('td', { textContent: cell(l) })));
+      }), el('tr', {}, el('th', { scope: 'row' }, el('a', { href: '#missions', onclick: jump('st'), textContent: 'Strangers and Freaks' })), el('td', { textContent: '–' }), el('td', { textContent: cell(strangers.filter(m => !m.miss)) }), el('td', { textContent: cell(strangers.filter(m => m.miss)) }))));
+
+    const focus = document.activeElement && document.activeElement.dataset.keep;
     const groups = chapters.map((name, i) => {
-      const c = i + 1, hidden = hideNames && c > now, mine = missions.filter(m => m.ch === c), show = mine.filter(pass);
-      if (!show.length) return null;
-      const st = show.filter(m => m.type === 'story'), op = show.filter(m => m.type === 'optional');
-      return missionGroup('c' + c, 'Chapter ' + c + (hidden ? '' : ': ' + name), mine, mfilter === 'miss' || c === now,
-        [...st.map(m => missionRow(m, hidden)), op.length ? el('h4', { textContent: 'Optional' }) : null, ...op.map(m => missionRow(m, hidden))].filter(Boolean));
+      const c = i + 1, hidden = hideNames && c > now, all = missions.filter(m => m.ch === c);
+      if (!all.some(pass)) return null;
+      return chapter(c, 'Chapter ' + c + ' · ' + all.filter(m => m.type === 'story').length + ' story missions', hidden ? 'Name hidden' : name, all, onlyMiss || c === now, cutout('b' + c, ...BANNERS[c], 3, 2600, 900, 300), () => {
+        const out = [];
+        for (const m of all.filter(m => !m.under)) {
+          const kids = all.filter(k => k.under === m.id && pass(k));
+          if (pass(m)) out.push(missionCard(m, hidden));
+          if (kids.length) out.push(el('div', { className: 'kids' }, el('p', { textContent: pass(m) ? 'Opens around this mission' : 'Opens around ' + (hidden ? 'mission ' + m.n : m.name) }), ...kids.map(k => missionCard(k, hidden, true))));
+        }
+        return out;
+      });
     }).filter(Boolean);
-    const sh = strangers.filter(pass);
-    if (sh.length) groups.push(missionGroup('st', 'Strangers and Freaks', strangers, mfilter === 'miss',
-      [...new Set(sh.map(m => m.giver))].flatMap(g => { const q = sh.filter(m => m.giver === g); return [el('h4', { textContent: g + (q[0].star ? ' (counts for the trophy)' : '') }), ...q.map(m => missionRow(m, false))]; })));
-    $('missionlist').replaceChildren(...(groups.length ? groups : [el('p', { className: 'empty', textContent: mfilter === 'done' ? 'Nothing done yet. Tap the tick beside a mission when you finish it.' : 'Nothing to show.' })]));
+    if (strangers.some(pass)) groups.push(chapter('st', strangers.length + ' side missions, in any order', 'Strangers and Freaks', strangers, onlyMiss, cutout('bst', -5200, -2900, 3, 2600, 900, 300), () =>
+      [...new Set(strangers.filter(pass).map(m => m.giver))].map(g => { const q = strangers.filter(m => m.giver === g && pass(m)); return el('div', { className: 'giver' }, el('h4', { textContent: g }), q[0].star ? el('p', { textContent: 'Guides say this one counts for the Strangers and Freaks trophy.' }) : '', ...q.map(m => missionCard(m, false, true))); })));
+    $('missionlist').replaceChildren(...(groups.length ? groups : [el('p', { className: 'empty', textContent: 'Everything here is done.' })]));
+    if (focus) { const b = document.querySelector('[data-keep="' + focus + '"]'); if (b) b.focus({ preventScroll: true }); }
   }
 
   /* ---------- entry form ---------- */
@@ -530,10 +607,13 @@
 
   /* ---------- views ---------- */
   const VIEWS = ['map', 'codes', 'missions', 'add', 'data'];
+  const scrolls = {}; // the mission list keeps its place
   function showView() {
     const h = location.hash.slice(1), v = VIEWS.includes(h) ? h : 'map';
-    if (document.body.dataset.view !== v) $('panel').scrollTop = 0;
+    const was = document.body.dataset.view;
+    if (was !== v) scrolls[was] = $('panel').scrollTop;
     document.body.dataset.view = v;
+    if (was !== v) $('panel').scrollTop = v === 'missions' ? scrolls[v] || 0 : 0;
     if (placing) setPlacing(false);
     if (v !== 'map' && !wideScreen.matches) closeSheet();
     for (const a of document.querySelectorAll('nav a')) a.hash === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');

@@ -42,19 +42,15 @@
 
   <section id="v-missions" aria-labelledby="h-missions">
     <h2 id="h-missions">Missions</h2>
-    <p id="mprogress"></p>
-    <div class="bar"><i id="mbar"></i></div>
-    <p id="mside"></p>
-    <div id="mnext"></div>
-    <div id="mfilter" class="chips" role="group" aria-label="Filter missions">
-      <button data-f="all" aria-pressed="true">All</button>
-      <button data-f="todo" aria-pressed="false">Not done</button>
-      <button data-f="done" aria-pressed="false">Done</button>
-      <button data-f="miss" aria-pressed="false">Can be missed</button>
-    </div>
+    <p id="mhint">Already playing? Tick the last story mission you finished, then tap the button that marks the earlier ones too.</p>
+    <table id="mtable"></table>
     <label class="check"><input type="checkbox" id="spoil"> <span>Hide names in later chapters</span></label>
+    <div id="mstick">
+      <div class="mline"><span id="mprogress"></span><div class="bar"><i id="mbar"></i></div></div>
+      <div class="mbtns"><button id="mnext"></button><button id="mleft" aria-pressed="false">Only what is left</button><button id="mmiss" aria-pressed="false">Can be missed</button></div>
+    </div>
     <div id="missionlist"></div>
-    <p class="fine">Mission order comes from public guides. Some missions can be played in a different order.</p>
+    <p class="fine">Mission order comes from public guides. Some missions can be played in a different order. Places come from gtadb.org landmarks; a place that ends in "area" is not exact.</p>
   </section>
 
   <section id="v-add" aria-labelledby="h-add">
