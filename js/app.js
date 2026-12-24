@@ -18,7 +18,7 @@
   };
 
   /* ---------- saved data ---------- */
-  let state = Store.empty(), builtIn = [], landmarks = [], canStore = true;
+  let state = Store.empty(), builtIn = [], landmarks = [], missions = [], chapters = [], canStore = true;
   const load = () => { try { state = Store.cleanState(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (e) { state = Store.empty(); } };
   const remember = (k, v) => { try { localStorage.setItem('vicedex.' + k, JSON.stringify(v)); } catch (e) {} };
   const recall = (k, d) => { try { const v = JSON.parse(localStorage.getItem('vicedex.' + k)); return v === null ? d : v; } catch (e) { return d; } };
@@ -46,6 +46,14 @@
     toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 9000 : 4500);
   }
 
+  /* ---------- screen ---------- */
+  // The side panel needs a landscape window. A phone with "Desktop site" on reports a 980 px page, so sizes are scaled up by K.
+  const wideScreen = matchMedia('(min-width:900px) and (min-aspect-ratio:1/1)');
+  const phoneAsDesktop = () => matchMedia('(pointer:coarse)').matches && !wideScreen.matches && screen.width < 700 && innerWidth > screen.width * 1.3;
+  let K = 1;
+  function setScale() { K = phoneAsDesktop() ? Math.round(innerWidth / screen.width * 100) / 100 : 1; document.documentElement.style.setProperty('--k', K); }
+  setScale();
+
   /* ---------- map ---------- */
   // At zoom 5, one tile pixel is one metre in the game. Tile 0,0 starts at x -16384, y 16384.
   const crs = L.extend({}, L.CRS.Simple, { transformation: new L.Transformation(1 / 32, 512, -1 / 32, 512) });
@@ -53,7 +61,7 @@
   const HOME = L.latLngBounds(at(-10000, -9200), at(3600, 10000));
   const map = L.map('map', { crs, minZoom: -1, maxZoom: 8, zoomSnap: 0.25, zoomControl: false, maxBounds: HOME.pad(0.6), attributionControl: false });
   L.control.attribution({ prefix: false }).addAttribution('Map and landmarks: <a href="https://map.gtadb.org" target="_blank" rel="noopener">gtadb.org</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)').addTo(map);
-  if (matchMedia('(min-width:900px)').matches) L.control.zoom({ position: 'topright' }).addTo(map);
+  if (wideScreen.matches) L.control.zoom({ position: 'topright' }).addTo(map);
   const view = recall('view', null);
   if (view && Number.isFinite(view.x) && Number.isFinite(view.y) && Number.isFinite(view.z)) map.setView(at(view.x, view.y), view.z);
   else map.fitBounds(HOME);
@@ -81,9 +89,8 @@
   });
 
   const CATS = {
-    guns: ['Guns', '#c1121f'], money: ['Banks and jewelry', '#2a9d4b'], vehicles: ['Vehicles', '#f07b12'], shops: ['Shops', '#d6218f'],
-    food: ['Food and drink', '#a8490b'], stay: ['Hotels', '#6b3fd4'], transport: ['Transport', '#1259c3'], public: ['Public services', '#0a6f8f'],
-    leisure: ['Leisure', '#e0457b'], sights: ['Sights', '#8c6d00'], nature: ['Nature', '#1d6b34'], industry: ['Industry', '#4d5563'], homes: ['Homes', '#7d5a94'], other: ['Other places', '#2b1238']
+    guns: 'Guns', money: 'Banks and jewelry', vehicles: 'Vehicles', shops: 'Shops', food: 'Food and drink', stay: 'Hotels', transport: 'Transport',
+    public: 'Public services', leisure: 'Leisure', sights: 'Sights', nature: 'Nature', industry: 'Industry', homes: 'Homes', other: 'Other places'
   };
   let layers = recall('layers', ['codes', 'guns', 'money', 'vehicles', 'stay', 'transport', 'sights']);
   if (!Array.isArray(layers)) layers = ['codes'];
@@ -109,7 +116,7 @@
       const k = e.x + ',' + e.y, n = used[k] = (used[k] || 0) + 1;
       const isF = found(e.id);
       const icon = L.divIcon({
-        className: 'pin' + (isF ? ' found' : '') + (selected === e.id ? ' sel' : ''), iconSize: [34, 34], iconAnchor: [17 - (n - 1) * 36, 17],
+        className: 'pin' + (isF ? ' found' : '') + (selected === e.id ? ' sel' : ''), iconSize: [34 * K, 34 * K], iconAnchor: [(17 - (n - 1) * 36) * K, 17 * K],
         html: '<svg viewBox="0 0 34 34" aria-hidden="true">' + SHAPES[e.kind] + '</svg>' + (isF ? '<i class="tick"></i>' : '')
       });
       L.marker(at(e.x, e.y), { icon, title: e.name, alt: KIND[e.kind] + ': ' + e.name, zIndexOffset: selected === e.id ? 9999 : 0 })
@@ -117,26 +124,77 @@
     }
   }
 
+  /* Each icon is drawn once per state as a small bitmap, then stamped on the canvas. */
+  const pics = {}, sprites = new Map();
+  const picsReady = Promise.all(Object.keys(CATS).map(k => new Promise(done => {
+    const i = new Image(); i.onload = () => { pics[k] = i; done(); }; i.onerror = done;
+    i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(Icons.svg(k));
+  })));
+  function sprite(cat, size, isF) {
+    const key = cat + size + isF;
+    if (!sprites.has(key) && pics[cat]) {
+      const px = Math.ceil(size * Math.max(2, devicePixelRatio || 1)), c = el('canvas', { width: px, height: px }), g = c.getContext('2d');
+      g.globalAlpha = isF ? .5 : 1; g.drawImage(pics[cat], 0, 0, px, px); g.globalAlpha = 1;
+      if (isF) {
+        g.scale(px / 32, px / 32);
+        g.beginPath(); g.arc(24, 8, 7, 0, 7); g.fillStyle = '#0b7350'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+        g.beginPath(); g.moveTo(21, 8); g.lineTo(23.5, 10.5); g.lineTo(27.5, 5.5); g.stroke();
+      }
+      sprites.set(key, c);
+    }
+    return sprites.get(key);
+  }
+  const IconMarker = L.CircleMarker.extend({
+    _updatePath() {
+      const r = this._renderer, o = this.options, pic = sprite(o.cat, o.size, o.isF);
+      if (!r._drawing || this._empty() || !pic) return;
+      const x = this._point.x, y = this._point.y;
+      if (o.big) { r._ctx.beginPath(); r._ctx.arc(x, y, o.size * .72, 0, 7); r._ctx.fillStyle = '#ffffffd9'; r._ctx.fill(); r._ctx.lineWidth = 3; r._ctx.strokeStyle = '#ff2e88'; r._ctx.stroke(); }
+      r._ctx.drawImage(pic, x - o.size / 2, y - o.size / 2, o.size, o.size);
+    }
+  });
+
+  /* Zoomed out, icons that would cover each other are left out until the person zooms in. Rare groups go first. */
+  const ORDER = Object.keys(CATS);
+  let thinKey = '', thinList = [];
+  function visibleLandmarks(z) {
+    const key = [z, K, landmarks.length, layers].join();
+    if (key === thinKey) return thinList;
+    let list = landmarks.filter(l => layers.includes(l[5]));
+    if (z < 5) {
+      const gap = 21 * K, m = 32 / 2 ** z, grid = new Map(), rank = l => ORDER.indexOf(l[5]);
+      list = list.sort((p, q) => rank(p) - rank(q)).filter(l => {
+        const x = l[3] / m, y = l[4] / m, gx = Math.floor(x / gap), gy = Math.floor(y / gap);
+        for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++)
+          for (const o of grid.get((gx + i) + '_' + (gy + j)) || []) if (Math.hypot(o[0] - x, o[1] - y) < gap) return false;
+        const g = gx + '_' + gy; grid.has(g) ? grid.get(g).push([x, y]) : grid.set(g, [[x, y]]);
+        return true;
+      });
+    }
+    thinKey = key; thinList = list;
+    return list;
+  }
   function drawLandmarks() {
     lmLayer.clearLayers();
-    const z = map.getZoom();
+    const z = map.getZoom(), b = map.getBounds(), wide = b.pad(0.15), taken = [];
     const sel = selected && landmarks.find(l => l[0] === selected);
-    if (z >= 2.5) {
-      const b = map.getBounds().pad(0.15), taken = [];
-      const show = landmarks.filter(l => layers.includes(l[5]) && l !== sel && b.contains(at(l[3], l[4])));
-      for (const l of show) dot(l, z >= 5 && free(l, taken));
-    }
+    const list = visibleLandmarks(z);
+    for (const l of list) if (l !== sel && wide.contains(at(l[3], l[4]))) dot(l, z >= 5 && free(l, taken));
     if (sel) dot(sel, true, true);
+    const inView = l => b.contains(at(l[3], l[4])), n = list.filter(inView).length, all = landmarks.filter(l => layers.includes(l[5]) && inView(l)).length;
+    $('more').hidden = n >= all;
+    $('more').textContent = 'Showing ' + n + ' of ' + all + ' places. Zoom in for more.';
   }
   function free(l, taken) {
-    const p = map.latLngToContainerPoint(at(l[3], l[4])), w = l[1].length * 6.6 + 24;
-    if (taken.some(t => Math.abs(t.y - p.y) < 17 && p.x < t.x + t.w && t.x < p.x + w)) return false;
+    const p = map.latLngToContainerPoint(at(l[3], l[4])), w = (l[1].length * 6.6 + 34) * K;
+    if (taken.some(t => Math.abs(t.y - p.y) < 17 * K && p.x < t.x + t.w && t.x < p.x + w)) return false;
     taken.push({ x: p.x, y: p.y, w });
     return taken.length <= 60;
   }
   function dot(l, label, big) {
-    const m = L.circleMarker(at(l[3], l[4]), { renderer: canvas, radius: big ? 11 : 6, weight: 2, color: found(l[0]) ? '#0b7350' : '#fff', fillColor: CATS[l[5]][1], fillOpacity: found(l[0]) ? .45 : 1 });
-    if (label) m.bindTooltip(document.createTextNode(l[1]).textContent.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]), { permanent: true, direction: 'right', offset: [8, 0], className: 'maplab' });
+    const size = Math.round((big ? 32 : map.getZoom() < 2 ? 22 : 27) * K);
+    const m = new IconMarker(at(l[3], l[4]), { renderer: canvas, radius: size * (big ? .8 : .55), weight: 0, cat: l[5], size, isF: found(l[0]), big: !!big });
+    if (label) m.bindTooltip(document.createTextNode(l[1]).textContent.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]), { permanent: true, direction: 'right', offset: [size / 2 + 1, 0], className: 'maplab' });
     m.on('click', ev => { L.DomEvent.stopPropagation(ev); openLandmark(l[0]); }).addTo(lmLayer);
   }
   map.on('moveend', () => { drawLandmarks(); const c = map.getCenter(); remember('view', { x: c.lng, y: c.lat, z: map.getZoom() }); });
@@ -145,7 +203,7 @@
   map.on('contextmenu', e => { if (placing) return; setPos(e.latlng.lng, e.latlng.lat); saveDraft(); go('add'); });
 
   function focusOn(x, y) {
-    const wide = innerWidth >= 900;
+    const wide = wideScreen.matches;
     if (!wide) go('map');
     map.invalidateSize();
     const z = Math.max(map.getZoom(), 5);
@@ -178,9 +236,11 @@
           el('button', { textContent: 'Delete', onclick: () => removeEntry(e) })));
       return true;
     }
+    const m = missions.find(x => x.id === selected);
+    if (m) { missionSheet(m); return true; }
     const l = landmarks.find(x => x[0] === selected);
     if (l) {
-      sheet(el('h2', { textContent: l[1] }), el('p', { className: 'meta', textContent: CATS[l[5]][0] + (l[2] ? ' in ' + l[2] : '') }),
+      sheet(el('h2', { textContent: l[1] }), el('p', { className: 'meta', textContent: CATS[l[5]] + (l[2] ? ' in ' + l[2] : '') }),
         el('div', { className: 'actions' }, foundBtn(l[0]),
           el('button', { textContent: 'Add a code here', onclick: () => { resetForm(); $('f-name').value = l[1]; $('f-area').value = l[2].slice(0, 80); setPos(l[3], l[4]); saveDraft(); go('add'); } })));
       return true;
@@ -220,7 +280,7 @@
     const rank = n => fold(n).startsWith(q) ? 0 : fold(n).includes(q) ? 1 : 2;
     const res = [
       ...entries().filter(e => hit(e.name, e.area, e.code, e.clue)).map(e => ({ n: e.name, s: KIND[e.kind] + (e.code ? ' ' + e.code : '') + (e.area ? ', ' + e.area : ''), r: rank(e.name) - .5, go: () => openEntry(e.id, true) })),
-      ...landmarks.filter(l => hit(l[1], l[2])).map(l => ({ n: l[1], s: l[2] || CATS[l[5]][0], r: rank(l[1]), go: () => openLandmark(l[0], true) }))
+      ...landmarks.filter(l => hit(l[1], l[2])).map(l => ({ n: l[1], s: l[2] || CATS[l[5]], r: rank(l[1]), go: () => openLandmark(l[0], true) }))
     ].sort((a, b) => a.r - b.r);
     box.replaceChildren(...(res.length ? res.slice(0, 40).map(r => el('li', {}, el('button', { onclick: () => { box.hidden = true; $('q').blur(); r.go(); } }, r.n, el('small', { textContent: r.s }))))
       : [el('li', {}, el('p', { textContent: 'Nothing matches. Try part of a name, an area or a code.' }))]));
@@ -232,13 +292,12 @@
   $('map').addEventListener('touchstart', () => { $('results').hidden = true; }, { passive: true });
 
   function drawLayers() {
-    const mk = (k, name, color) => el('button', { 'aria-pressed': String(layers.includes(k)), onclick: ev => {
+    const mk = (k, name, icon) => el('button', { 'aria-pressed': String(layers.includes(k)), onclick: ev => {
       layers = layers.includes(k) ? layers.filter(x => x !== k) : [...layers, k];
       ev.currentTarget.setAttribute('aria-pressed', String(layers.includes(k)));
       remember('layers', layers); drawPins(); drawLandmarks();
-      if (k !== 'codes' && layers.includes(k) && map.getZoom() < 2.5) toast('Zoom in to see ' + name.toLowerCase() + '.');
-    } }, color ? Object.assign(el('i'), { style: 'background:' + color }) : '', name);
-    $('layers').replaceChildren(mk('codes', 'My codes and pins', '#ffd02e'), ...Object.entries(CATS).map(([k, [n, c]]) => mk(k, n, c)));
+    } }, el('span', { className: 'ic', innerHTML: icon }), name);
+    $('layers').replaceChildren(mk('codes', 'Codes and pins', '<svg viewBox="0 0 34 34" aria-hidden="true">' + SHAPES.safe + '</svg>'), ...Object.entries(CATS).map(([k, n]) => mk(k, n, Icons.svg(k))));
   }
 
   /* ---------- codes list ---------- */
@@ -263,6 +322,78 @@
           el('small', { textContent: [KIND[e.kind], e.code ? (e.tested ? 'tested' : 'not tested') : null, e.x === null ? 'no map position' : null].filter(Boolean).join(', ') })),
         el('button', { className: 'tog', 'aria-pressed': String(found(e.id)), ariaLabel: 'Found: ' + e.name, onclick: () => setFound(e.id, !found(e.id)) })))])
       : [el('p', { className: 'empty', textContent: { found: 'Nothing found yet. Tap the tick beside a code when you open it.', todo: 'You have found everything in the list.', untested: 'Every code is tested.', nopos: 'Every entry has a map position.', all: 'No entries yet. Tap Add to save your first code.' }[filter] })]));
+  }
+
+  /* ---------- missions ---------- */
+  let mfilter = 'all', hideNames = recall('hideNames', true) !== false;
+  const opened = new Map(); // which groups the person opened or closed
+  const story = () => missions.filter(m => m.type === 'story');
+  const nextMission = () => story().find(m => !found(m.id));
+  const MFILTERS = { all: () => true, todo: m => !found(m.id), done: m => found(m.id), miss: m => !!m.miss };
+  $('spoil').checked = hideNames;
+  $('spoil').addEventListener('change', ev => { hideNames = ev.target.checked; remember('hideNames', hideNames); drawMissions(); });
+  $('mfilter').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    mfilter = b.dataset.f; opened.clear();
+    for (const x of $('mfilter').children) x.setAttribute('aria-pressed', String(x === b));
+    drawMissions();
+  });
+  function markUpTo(m) {
+    const before = state, marks = { ...state.found }, at = Date.now();
+    let n = 0;
+    for (const s of story()) if (s.n <= m.n && !found(s.id)) { marks[s.id] = { on: true, at }; n++; }
+    commit({ ...state, found: marks });
+    if (canStore) toast(n + (n === 1 ? ' mission' : ' missions') + ' marked as done', () => commit(before));
+  }
+  const openMission = id => { selected = id; showSheet(); drawPins(); drawLandmarks(); };
+  const doneBtn = m => el('button', { className: found(m.id) ? '' : 'main', textContent: found(m.id) ? 'Mark as not done' : 'Mark as done', onclick: () => setFound(m.id, !found(m.id)) });
+  function missionSheet(m) {
+    const kindName = m.type === 'story' ? 'Story mission ' + m.n + ' of ' + story().length + ', chapter ' + m.ch : m.type === 'optional' ? 'Optional mission, chapter ' + m.ch : 'Strangers and Freaks, ' + m.giver;
+    const behind = m.type === 'story' && story().some(s => s.n < m.n && !found(s.id));
+    sheet(el('h2', { textContent: m.name }), el('p', { className: 'meta', textContent: kindName + (m.who ? '. Play as ' + m.who + '.' : '') }),
+      m.note ? el('p', { textContent: m.note }) : null,
+      m.miss ? el('p', { className: 'warn', textContent: 'Can be missed. ' + m.miss }) : null,
+      m.warn ? el('p', { className: 'warn', textContent: m.warn }) : null,
+      m.star ? el('p', { className: 'meta', textContent: 'Guides say this questline counts for the Strangers and Freaks trophy.' }) : null,
+      el('div', { className: 'actions' }, doneBtn(m), behind ? el('button', { textContent: 'Mark this and all earlier as done', onclick: () => markUpTo(m) }) : null,
+        el('a', { className: 'ext', target: '_blank', rel: 'noopener', href: 'https://www.google.com/search?q=' + encodeURIComponent('GTA 6 "' + m.name + '" mission walkthrough'), textContent: 'Search for a walkthrough' })));
+  }
+  function missionRow(m, hidden) {
+    const label = hidden ? (m.type === 'story' ? 'Mission ' + m.n : 'Optional mission') : (m.n ? m.n + '. ' : '') + m.name;
+    return el('div', { className: 'row' + (found(m.id) ? ' done' : '') },
+      el('button', { className: 'open', onclick: () => openMission(m.id) }, el('strong', { textContent: label }),
+        m.miss ? el('small', { className: 'warn', textContent: 'Can be missed' }) : m.warn && !hidden ? el('small', { className: 'warn', textContent: 'Read before you start' }) : hidden ? el('small', { textContent: 'Tap to show the name' }) : m.who ? el('small', { textContent: m.who }) : ''),
+      el('button', { className: 'tog', 'aria-pressed': String(found(m.id)), ariaLabel: 'Done: ' + label, onclick: () => setFound(m.id, !found(m.id)) }));
+  }
+  function missionGroup(key, title, all, open, body) {
+    const d = el('details', { open: opened.has(key) ? opened.get(key) : open }, el('summary', {}, title + ' ', el('small', { textContent: all.filter(m => found(m.id)).length + ' of ' + all.length })), ...body);
+    d.querySelector('summary').addEventListener('click', () => opened.set(key, !d.open));
+    return d;
+  }
+  function drawMissions() {
+    const s = story(), next = nextMission(), n = s.filter(m => found(m.id)).length;
+    const now = next ? next.ch : chapters.length;
+    const count = t => { const g = missions.filter(m => m.type === t); return g.filter(m => found(m.id)).length + ' of ' + g.length; };
+    $('mprogress').textContent = n + ' of ' + s.length + ' story missions done';
+    $('mbar').style.width = (s.length ? n / s.length * 100 : 0) + '%';
+    $('mside').textContent = 'Optional: ' + count('optional') + '. Strangers and Freaks: ' + count('stranger') + '.';
+    const lose = missions.filter(m => m.miss && m.type === 'optional' && m.ch === now && !found(m.id));
+    $('mnext').replaceChildren(...(next ? [el('div', { className: 'next' }, el('small', { textContent: 'Next story mission' }), el('strong', { textContent: next.n + '. ' + next.name }),
+      next.note ? el('p', { textContent: next.note }) : '', next.warn ? el('p', { className: 'warn', textContent: next.warn }) : '',
+      lose.length ? el('p', { textContent: 'Can be missed in this chapter: ' + lose.map(m => m.name).join(', ') + '.' }) : '',
+      el('div', { className: 'actions' }, doneBtn(next), el('button', { textContent: 'Details', onclick: () => openMission(next.id) })))] : []));
+    const pass = MFILTERS[mfilter], strangers = missions.filter(m => m.type === 'stranger');
+    const groups = chapters.map((name, i) => {
+      const c = i + 1, hidden = hideNames && c > now, mine = missions.filter(m => m.ch === c), show = mine.filter(pass);
+      if (!show.length) return null;
+      const st = show.filter(m => m.type === 'story'), op = show.filter(m => m.type === 'optional');
+      return missionGroup('c' + c, 'Chapter ' + c + (hidden ? '' : ': ' + name), mine, mfilter === 'miss' || c === now,
+        [...st.map(m => missionRow(m, hidden)), op.length ? el('h4', { textContent: 'Optional' }) : null, ...op.map(m => missionRow(m, hidden))].filter(Boolean));
+    }).filter(Boolean);
+    const sh = strangers.filter(pass);
+    if (sh.length) groups.push(missionGroup('st', 'Strangers and Freaks', strangers, mfilter === 'miss',
+      [...new Set(sh.map(m => m.giver))].flatMap(g => { const q = sh.filter(m => m.giver === g); return [el('h4', { textContent: g + (q[0].star ? ' (counts for the trophy)' : '') }), ...q.map(m => missionRow(m, false))]; })));
+    $('missionlist').replaceChildren(...(groups.length ? groups : [el('p', { className: 'empty', textContent: mfilter === 'done' ? 'Nothing done yet. Tap the tick beside a mission when you finish it.' : 'Nothing to show.' })]));
   }
 
   /* ---------- entry form ---------- */
@@ -398,21 +529,23 @@
   if (matchMedia('(display-mode: standalone)').matches) $('installbox').hidden = true;
 
   /* ---------- views ---------- */
-  const VIEWS = ['map', 'codes', 'add', 'data'];
+  const VIEWS = ['map', 'codes', 'missions', 'add', 'data'];
   function showView() {
     const h = location.hash.slice(1), v = VIEWS.includes(h) ? h : 'map';
     if (document.body.dataset.view !== v) $('panel').scrollTop = 0;
     document.body.dataset.view = v;
     if (placing) setPlacing(false);
-    if (v !== 'map' && innerWidth < 900) closeSheet();
+    if (v !== 'map' && !wideScreen.matches) closeSheet();
     for (const a of document.querySelectorAll('nav a')) a.hash === '#' + v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
   }
   function go(v) { if (location.hash !== '#' + v) location.hash = v; document.body.dataset.view !== v && showView(); }
   addEventListener('hashchange', showView);
   for (const a of document.querySelectorAll('nav a')) a.addEventListener('click', e => { e.preventDefault(); go(a.hash.slice(1)); if (placing) setPlacing(false); });
 
+  addEventListener('resize', () => { const was = K; setScale(); if (K !== was) { map.invalidateSize(); drawPins(); drawLandmarks(); } });
+
   function renderAll() {
-    drawCodes(); drawPins(); drawLandmarks();
+    drawCodes(); drawMissions(); drawPins(); drawLandmarks();
     if (selected !== null && !showSheet()) closeSheet();
     $('areas').replaceChildren(...[...new Set(entries().map(e => e.area).filter(Boolean))].map(a => el('option', { value: a })));
   }
@@ -428,9 +561,11 @@
       new VTiles({ index: tileIndex, tileSize: 1024, minNativeZoom: 0, maxNativeZoom: 5, minZoom: -1, maxZoom: 8, keepBuffer: 1 }).addTo(map);
     }),
     getJson('data/codes.json').then(d => { builtIn = Object.values(Store.cleanState(d).entries); }),
-    getJson('data/landmarks.json').then(d => { landmarks = d; })
+    getJson('data/landmarks.json').then(d => { landmarks = d; }),
+    getJson('data/missions.json').then(d => { missions = d.missions; chapters = d.chapters; }),
+    picsReady
   ]).then(rs => {
     renderAll();
-    if (rs.some(r => r.status === 'rejected')) toast('Part of the map data did not load. Check your connection, then reload.');
+    if (rs.some(r => r.status === 'rejected')) toast('Part of the data did not load. Check your connection, then reload.');
   });
 }

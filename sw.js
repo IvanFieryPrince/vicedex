@@ -1,7 +1,7 @@
 /* Offline support. Map tiles: saved copy first. Everything else: network first, saved copy when offline. */
-const APP = 'vicedex-app-1', TILES = 'vicedex-tiles-1';
-const FILES = ['./', 'index.html', 'css/app.css', 'js/store.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
-  'fonts/gabarito.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'data/codes.json', 'data/landmarks.json', 'tiles/index.json',
+const APP = 'vicedex-app-2', TILES = 'vicedex-tiles-1';
+const FILES = ['./', 'index.html', 'css/app.css', 'js/store.js', 'js/icons.js', 'js/app.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
+  'fonts/gabarito.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'data/codes.json', 'data/landmarks.json', 'data/missions.json', 'tiles/index.json',
   'tiles/0_0_0.json', 'tiles/1_0_0.json'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

@@ -48,3 +48,14 @@ test('foreign files are refused with a clear message', () => {
   assert.throws(() => S.parseFile('{"a":1}'), /not a ViceDex file/);
   assert.throws(() => S.parseFile('{"format":"vicedex-backup","version":2}'), /newer version/);
 });
+test('the missions file is complete and its ids can be saved', () => {
+  const { missions, chapters } = JSON.parse(read('data/missions.json'));
+  const story = missions.filter(m => m.type === 'story');
+  assert.equal(chapters.length, 5);
+  assert.deepEqual(story.map(m => m.n), Array.from({ length: 91 }, (_, i) => i + 1));
+  assert.equal(new Set(missions.map(m => m.id)).size, missions.length);
+  const found = Object.fromEntries(missions.map(m => [m.id, { on: true, at: 1 }]));
+  assert.deepEqual(S.cleanState({ found }).found, found);
+  const taken = new Set([...JSON.parse(read('data/landmarks.json')).map(l => l[0]), ...JSON.parse(read('data/codes.json')).entries.map(e => e.id)]);
+  assert.ok(missions.every(m => !taken.has(m.id)));
+});

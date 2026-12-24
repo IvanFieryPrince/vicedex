@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>ViceDex</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Map and safe codes with found tracking. An unofficial fan-made companion for GTA VI.">
+<meta name="description" content="Map, safe codes and mission tracker with found tracking. An unofficial fan-made companion for GTA VI.">
 <meta name="theme-color" content="#2b1238">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -15,6 +15,7 @@
 <body data-view="map">
 
 <div id="map" aria-label="Map"></div>
+<p id="more" hidden></p>
 
 <div id="panel">
   <header class="brand"><h1>ViceDex</h1><p>Unofficial fan-made companion for GTA VI</p></header>
@@ -37,6 +38,23 @@
       <button data-f="nopos" aria-pressed="false">No map position</button>
     </div>
     <div id="codelist"></div>
+  </section>
+
+  <section id="v-missions" aria-labelledby="h-missions">
+    <h2 id="h-missions">Missions</h2>
+    <p id="mprogress"></p>
+    <div class="bar"><i id="mbar"></i></div>
+    <p id="mside"></p>
+    <div id="mnext"></div>
+    <div id="mfilter" class="chips" role="group" aria-label="Filter missions">
+      <button data-f="all" aria-pressed="true">All</button>
+      <button data-f="todo" aria-pressed="false">Not done</button>
+      <button data-f="done" aria-pressed="false">Done</button>
+      <button data-f="miss" aria-pressed="false">Can be missed</button>
+    </div>
+    <label class="check"><input type="checkbox" id="spoil"> <span>Hide names in later chapters</span></label>
+    <div id="missionlist"></div>
+    <p class="fine">Mission order comes from public guides. Some missions can be played in a different order.</p>
   </section>
 
   <section id="v-add" aria-labelledby="h-add">
@@ -69,7 +87,7 @@
 
   <section id="v-data" aria-labelledby="h-data">
     <h2 id="h-data">Backup and data</h2>
-    <p>Your entries and found marks are stored only in this browser. Clearing the browser's data deletes them, so export a backup after each session.</p>
+    <p>Your entries, found marks and mission progress are stored only in this browser. Clearing the browser's data deletes them, so export a backup after each session.</p>
     <h3>Export</h3>
     <div class="actions"><button class="main" id="exp">Export backup</button><button id="expcopy">Copy backup text</button></div>
     <p id="lastbackup"></p>
@@ -89,10 +107,11 @@
     <p>For the site owner: this file holds all entries without your found marks. Replace <b>data/codes.json</b> in the GitHub repository with it.</p>
     <button id="pub">Export codes.json</button>
     <h3>Start again</h3>
-    <p>Deletes your entries, edits and found marks from this browser. The built-in codes stay.</p>
+    <p>Deletes your entries, edits, found marks and mission progress from this browser. The built-in codes stay.</p>
     <button id="reset" class="danger">Delete my data</button>
     <h3>Credits</h3>
     <p>Map and landmarks: <a href="https://map.gtadb.org" target="_blank" rel="noopener">gtadb.org</a> and all contributors, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Changes: tiles joined and converted to WebP; landmarks filtered, shortened and regrouped.</p>
+    <p>Icons: drawn for ViceDex. Mission names, order and deadlines were compared across public guides.</p>
     <p>Map software: <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a> (BSD 2-Clause). Typeface: Gabarito (SIL Open Font License).</p>
     <p>ViceDex is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Game names belong to their owners.</p>
   </section>
@@ -106,6 +125,7 @@
 <nav aria-label="Sections">
   <a href="#map"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Map</a>
   <a href="#codes"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><circle cx="12" cy="11.500" r="4"/><path d="M12 7.500v2M6 19v2M18 19v2"/></svg>Codes</a>
+  <a href="#missions"><svg viewBox="0 0 24 24"><path d="M5 21V4h14l-3 4.500 3 4.500H5"/></svg>Missions</a>
   <a href="#add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add</a>
   <a href="#data"><svg viewBox="0 0 24 24"><path d="M12 3v11M8 10l4 4 4-4M4 16v4h16v-4"/></svg>Backup</a>
 </nav>
@@ -114,6 +134,7 @@
 
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="js/store.js"></script>
+<script src="js/icons.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
