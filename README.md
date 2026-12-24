@@ -60,6 +60,6 @@ The file does not contain your found marks.
 
 The starter codes were compared across public guides from gtasix.org, gtadb.net and talkesport.com. The descriptions were written for ViceDex.
 
-Mission names, order and deadlines were compared across public guides from powerpyx.com, gtascoop.com, outputlag.com, gtabites.com, xd.deals and gta6map.io. The notes were written for ViceDex.
+Mission names, order and deadlines were compared across public guides from powerpyx.com, gtascoop.com, outputlag.com, gtabites.com, xd.deals, gta6map.io, gamerant.com, vice.com and gta6communitywiki.com. The notes were written for ViceDex.
 
 ViceDex is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive. Game names belong to their owners.
