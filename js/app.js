@@ -19,7 +19,7 @@
   };
 
   /* ---------- saved data ---------- */
-  let state = Store.empty(), builtIn = [], landmarks = [], missions = [], chapters = [], canStore = true;
+  let state = Store.empty(), builtIn = [], landmarks = [], missions = [], chapters = [], guides = {}, canStore = true;
   const load = () => { try { state = Store.cleanState(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (e) { state = Store.empty(); } };
   const remember = (k, v) => { try { localStorage.setItem('vicedex.' + k, JSON.stringify(v)); } catch (e) {} };
   const recall = (k, d) => { try { const v = JSON.parse(localStorage.getItem('vicedex.' + k)); return v === null ? d : v; } catch (e) { return d; } };
@@ -381,12 +381,44 @@
     showSheet(); drawPins(); drawLandmarks();
   }
   const walkthrough = m => el('a', { className: 'ext', target: '_blank', rel: 'noopener', href: 'https://www.google.com/search?q=' + encodeURIComponent('GTA 6 "' + m.name + '" mission walkthrough'), textContent: 'Find a walkthrough' });
+  /* Walkthrough: steps to tick off, choices, reward. Ticked steps stay in this browser only. */
+  let guideOpen = null, ticks = recall('steps', {}) || {};
+  function openGuide(m) {
+    guideOpen = m.id; shown.add(m.id);
+    goMission(m);
+    const g = $('guide-' + m.id); if (g) g.scrollIntoView({ block: 'start' });
+  }
+  function guideBox(m) {
+    const g = guides[m.id], mine = new Set(ticks[m.id] || []);
+    const list = el('ol', { className: 'steps' }), end = el('div', { className: 'actions' });
+    const draw = () => {
+      list.replaceChildren(...g.s.map((t, i) => {
+        const now = !mine.has(i) && [...Array(i).keys()].every(j => mine.has(j));
+        const b = el('button', { className: mine.has(i) ? 'on' : now ? 'now' : '', 'aria-pressed': String(mine.has(i)), onclick: () => {
+          mine.has(i) ? mine.delete(i) : mine.add(i);
+          ticks = { ...ticks, [m.id]: [...mine] }; remember('steps', ticks); draw(); list.children[i].firstChild.focus({ preventScroll: true });
+        } }, el('span', { className: 'n', textContent: mine.has(i) ? '✓' : String(i + 1) }), el('span', { textContent: t }));
+        return el('li', {}, b);
+      }));
+      const all = mine.size === g.s.length;
+      end.replaceChildren(...[all && !found(m.id) ? el('button', { className: 'main', textContent: 'Mark mission as done', onclick: () => { guideOpen = null; tick(m); } }) : null,
+        mine.size ? el('button', { textContent: 'Clear the ticks', onclick: () => { mine.clear(); ticks = { ...ticks }; delete ticks[m.id]; remember('steps', ticks); draw(); } }) : null].filter(Boolean));
+    };
+    draw();
+    return el('section', { className: 'guide', id: 'guide-' + m.id, 'aria-label': 'Walkthrough: ' + m.name },
+      el('h6', { textContent: 'Walkthrough' }), el('p', { className: 'meta', textContent: 'Tap a step when you finish it.' }), list,
+      g.c ? el('details', { className: 'choice' }, el('summary', { textContent: 'Your choice: ' + g.c.q }), el('dl', {}, ...g.c.o.map(o => el('div', {}, el('dt', { textContent: o[0] }), el('dd', { textContent: o[1] }))))) : '',
+      g.r ? el('p', { className: 'reward' }, el('strong', { textContent: 'Reward: ' }), g.r + '.') : '', end,
+      g.g ? el('p', { className: 'meta' }, 'Need more detail? ', el('a', { target: '_blank', rel: 'noopener', href: 'https://www.gtabase.com/gta-6/missions/' + g.g, textContent: 'Full guide on GTABase' })) : '',
+      el('button', { className: 'link', textContent: 'Close the walkthrough', onclick: () => { guideOpen = null; drawMissions(); const c = $('card-' + m.id); if (c) c.scrollIntoView({ block: 'nearest' }); } }));
+  }
+  const guideBtn = m => el('button', { className: 'guidebtn', 'aria-expanded': String(guideOpen === m.id), textContent: 'Walkthrough', onclick: () => { if (guideOpen === m.id) { guideOpen = null; drawMissions(); } else openGuide(m); } });
   function missionSheet(m) {
     sheet(el('h2', { textContent: (m.n ? m.n + '. ' : '') + m.name }), el('p', { className: 'meta', textContent: (m.ch ? 'Chapter ' + m.ch : 'Strangers and Freaks, ' + m.giver) + '. ' + m.place + '.' }),
       m.tip ? el('p', { textContent: m.tip }) : null,
       m.approx ? el('p', { className: 'meta', textContent: 'The flag marks the area, not the exact start.' }) : null,
       el('div', { className: 'actions' }, el('button', { className: found(m.id) ? '' : 'main', textContent: found(m.id) ? 'Mark as not done' : 'Mark as done', onclick: () => tick(m) }),
-        el('button', { textContent: 'Back to the list', onclick: () => goMission(m) })));
+        guides[m.id] ? el('button', { textContent: 'Walkthrough', onclick: () => openGuide(m) }) : null, el('button', { textContent: 'Back to the list', onclick: () => goMission(m) })));
   }
   function goMission(m) {
     closeSheet(); opened.set(m.ch || 'st', true);
@@ -413,7 +445,7 @@
           m.tip ? el('p', { className: 'tip', textContent: m.tip }) : null, m.note ? el('p', { textContent: m.note }) : null,
           m.miss ? el('p', { className: 'warn', textContent: m.miss }) : null, m.warn ? el('p', { className: 'warn', textContent: m.warn }) : null,
           el('dl', {}, ...[fact('Given by', m.by), fact('Play as', m.who), fact('Where', m.place || m.where)].filter(Boolean)),
-          m.type === 'step' && !onMap ? null : el('div', { className: 'links' }, ...[onMap, m.type === 'step' ? null : walkthrough(m)].filter(Boolean))].filter(Boolean))));
+          m.type === 'step' && !onMap ? null : el('div', { className: 'links' }, ...[onMap, guides[m.id] ? guideBtn(m) : m.type === 'step' ? null : walkthrough(m)].filter(Boolean))].filter(Boolean))), !secret && guideOpen === m.id && guides[m.id] ? guideBox(m) : '');
     return c;
   }
   function setLeft(on) { onlyLeft = on; remember('onlyLeft', on); $('mleft').setAttribute('aria-pressed', String(on)); }
@@ -421,7 +453,7 @@
   $('mleft').addEventListener('click', () => { setLeft(!onlyLeft); drawMissions(); });
   $('mmiss').addEventListener('click', () => { onlyMiss = !onlyMiss; opened.clear(); drawMissions(); });
   $('spoil').checked = hideNames;
-  $('spoil').addEventListener('change', ev => { hideNames = ev.target.checked; shown.clear(); remember('hideNames', hideNames); drawMissions(); });
+  $('spoil').addEventListener('change', ev => { hideNames = ev.target.checked; shown.clear(); remember('hideNames', hideNames); guideOpen = null; drawMissions(); });
   $('mnext').addEventListener('click', () => { const m = nextMission(); if (m) goMission(m); });
 
   const BANNERS = { 1: [-2700, -5900], 2: [-6350, 3900], 3: [-700, 900], 4: [1500, 500], 5: [-900, -1900] };
@@ -644,6 +676,7 @@
     getJson('data/codes.json').then(d => { builtIn = Object.values(Store.cleanState(d).entries); }),
     getJson('data/landmarks.json').then(d => { landmarks = d; }),
     getJson('data/missions.json').then(d => { missions = d.missions; chapters = d.chapters; }),
+    getJson('data/guides.json').then(d => { guides = d; }),
     picsReady
   ]).then(rs => {
     renderAll();
