@@ -4,7 +4,8 @@
   const $ = id => document.getElementById(id);
   const KEY = 'vicedex.v1';
 
-  async function getJson(u) { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json(); }
+  async function getJson(u) { // Ask GitHub whether data changed. Without this, a new page can get an old data file for 10 minutes.
+    const r = await fetch(u, u.startsWith('data/') || u.endsWith('index.json') ? { cache: 'no-cache' } : {}); if (!r.ok) throw new Error(u); return r.json(); }
 
   /* Makes an element. Text is always set as text, never as HTML. */
   const el = (tag, props = {}, ...kids) => {
@@ -381,14 +382,14 @@
   }
   const walkthrough = m => el('a', { className: 'ext', target: '_blank', rel: 'noopener', href: 'https://www.google.com/search?q=' + encodeURIComponent('GTA 6 "' + m.name + '" mission walkthrough'), textContent: 'Find a walkthrough' });
   function missionSheet(m) {
-    sheet(el('h2', { textContent: (m.n ? m.n + '. ' : '') + m.name }), el('p', { className: 'meta', textContent: 'Chapter ' + m.ch + '. ' + m.place + '.' }),
+    sheet(el('h2', { textContent: (m.n ? m.n + '. ' : '') + m.name }), el('p', { className: 'meta', textContent: (m.ch ? 'Chapter ' + m.ch : 'Strangers and Freaks, ' + m.giver) + '. ' + m.place + '.' }),
       m.tip ? el('p', { textContent: m.tip }) : null,
       m.approx ? el('p', { className: 'meta', textContent: 'The flag marks the area, not the exact start.' }) : null,
       el('div', { className: 'actions' }, el('button', { className: found(m.id) ? '' : 'main', textContent: found(m.id) ? 'Mark as not done' : 'Mark as done', onclick: () => tick(m) }),
         el('button', { textContent: 'Back to the list', onclick: () => goMission(m) })));
   }
   function goMission(m) {
-    closeSheet(); opened.set(m.ch, true);
+    closeSheet(); opened.set(m.ch || 'st', true);
     if (onlyLeft && found(m.id)) setLeft(false);
     if (onlyMiss) { onlyMiss = false; }
     go('missions'); drawMissions();
@@ -411,7 +412,7 @@
         ...(secret ? [el('button', { className: 'link', textContent: 'Show this mission', onclick: () => { shown.add(m.id); drawMissions(); } })] : [
           m.tip ? el('p', { className: 'tip', textContent: m.tip }) : null, m.note ? el('p', { textContent: m.note }) : null,
           m.miss ? el('p', { className: 'warn', textContent: m.miss }) : null, m.warn ? el('p', { className: 'warn', textContent: m.warn }) : null,
-          el('dl', {}, ...[fact('Given by', m.by), fact('Play as', m.who), fact('Where', m.place)].filter(Boolean)),
+          el('dl', {}, ...[fact('Given by', m.by), fact('Play as', m.who), fact('Where', m.place || m.where)].filter(Boolean)),
           m.type === 'step' && !onMap ? null : el('div', { className: 'links' }, ...[onMap, m.type === 'step' ? null : walkthrough(m)].filter(Boolean))].filter(Boolean))));
     return c;
   }

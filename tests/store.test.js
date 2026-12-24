@@ -59,3 +59,6 @@ test('the missions file is complete and its ids can be saved', () => {
   const taken = new Set([...JSON.parse(read('data/landmarks.json')).map(l => l[0]), ...JSON.parse(read('data/codes.json')).entries.map(e => e.id)]);
   assert.ok(missions.every(m => !taken.has(m.id)));
 });
+test('every mission says where it is', () => {
+  for (const m of JSON.parse(read('data/missions.json')).missions) assert.ok((Number.isFinite(m.x) && Number.isFinite(m.y) && m.place) || m.where, m.name);
+});
