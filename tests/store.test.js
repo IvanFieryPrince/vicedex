@@ -62,3 +62,8 @@ test('the missions file is complete and its ids can be saved', () => {
 test('every mission says where it is', () => {
   for (const m of JSON.parse(read('data/missions.json')).missions) assert.ok((Number.isFinite(m.x) && Number.isFinite(m.y) && m.place) || m.where, m.name);
 });
+test('every story mission has a walkthrough', () => {
+  const g = JSON.parse(read('data/guides.json')), { missions } = JSON.parse(read('data/missions.json')), ids = new Set(missions.map(m => m.id));
+  for (const m of missions.filter(m => m.type === 'story')) assert.ok(g[m.id] && g[m.id].s.length > 1, m.name);
+  for (const [id, v] of Object.entries(g)) { assert.ok(ids.has(id), id); assert.ok(v.s.every(t => t && !/ [=|] /.test(t)), id); if (v.c) assert.ok(v.c.o.length > 1 && v.c.o.every(o => o.length === 2), id); }
+});
