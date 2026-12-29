@@ -409,7 +409,7 @@
       el('h6', { textContent: 'Walkthrough' }), el('p', { className: 'meta', textContent: 'Tap a step when you finish it.' }), list,
       g.c ? el('details', { className: 'choice' }, el('summary', { textContent: 'Your choice: ' + g.c.q }), el('dl', {}, ...g.c.o.map(o => el('div', {}, el('dt', { textContent: o[0] }), el('dd', { textContent: o[1] }))))) : '',
       g.r ? el('p', { className: 'reward' }, el('strong', { textContent: 'Reward: ' }), g.r + '.') : '', end,
-      g.g ? el('p', { className: 'meta' }, 'Need more detail? ', el('a', { target: '_blank', rel: 'noopener', href: 'https://www.gtabase.com/gta-6/missions/' + g.g, textContent: 'Full guide on GTABase' })) : '',
+      g.g || g.u ? el('p', { className: 'meta' }, 'Need more detail? ', el('a', { target: '_blank', rel: 'noopener', href: 'https://www.gtabase.com/gta-6/' + (g.u || 'missions/' + g.g), textContent: g.u === 'random-events/' ? 'Random events list on GTABase' : 'Full guide on GTABase' })) : '',
       el('button', { className: 'link', textContent: 'Close the walkthrough', onclick: () => { guideOpen = null; drawMissions(); const c = $('card-' + m.id); if (c) c.scrollIntoView({ block: 'nearest' }); } }));
   }
   const guideBtn = m => el('button', { className: 'guidebtn', 'aria-expanded': String(guideOpen === m.id), textContent: 'Walkthrough', onclick: () => { if (guideOpen === m.id) { guideOpen = null; drawMissions(); } else openGuide(m); } });
